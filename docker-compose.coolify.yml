@@ -41,6 +41,9 @@ services:
   # Named volumes are created root-owned; the image runs as the unprivileged
   # `autoclip` user, so fix ownership once before the app starts.
   init-perms:
+    build:
+      context: .
+      dockerfile: Dockerfile
     image: autoclip:coolify
     restart: 'no'
     user: root
@@ -69,6 +72,9 @@ services:
       retries: 5
 
   celery-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
     image: autoclip:coolify
     restart: unless-stopped
     command: celery -A backend.core.celery_app worker --loglevel=info --concurrency=2 -Q celery,processing,video,notification,upload
@@ -93,6 +99,9 @@ services:
         condition: service_healthy
 
   celery-beat:
+    build:
+      context: .
+      dockerfile: Dockerfile
     image: autoclip:coolify
     restart: unless-stopped
     command: celery -A backend.core.celery_app beat --loglevel=info
@@ -117,3 +126,4 @@ volumes:
   autoclip-logs:
   autoclip-uploads:
   autoclip-redis:
+
