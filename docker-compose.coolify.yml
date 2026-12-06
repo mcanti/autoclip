@@ -1,0 +1,119 @@
+services:
+  autoclip:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: autoclip:coolify
+    restart: unless-stopped
+    expose:
+      - '8000'
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: sqlite:///./data/autoclip.db
+      AUTOCLIP_DATA_DIR: /app/data
+      ENVIRONMENT: production
+      DEBUG: 'false'
+      LOG_LEVEL: INFO
+      AUTOCLIP_ALLOWED_ORIGINS: '${AUTOCLIP_ALLOWED_ORIGINS:-}'
+      LLM_PROVIDER: '${LLM_PROVIDER:-gemini}'
+      API_MODEL_NAME: '${API_MODEL_NAME:-gemini-3.8-flash}'
+      API_GEMINI_API_KEY: '${API_GEMINI_API_KEY:-}'
+    volumes:
+      - 'autoclip-data:/app/data'
+      - 'autoclip-logs:/app/logs'
+      - 'autoclip-uploads:/app/uploads'
+    depends_on:
+      init-perms:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - '-f'
+        - 'http://127.0.0.1:8000/api/v1/health/'
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+
+  # Named volumes are created root-owned; the image runs as the unprivileged
+  # `autoclip` user, so fix ownership once before the app starts.
+  init-perms:
+    image: autoclip:coolify
+    restart: 'no'
+    user: root
+    entrypoint:
+      - sh
+      - '-c'
+      - 'chown -R autoclip:autoclip /app/data /app/logs /app/uploads'
+    volumes:
+      - 'autoclip-data:/app/data'
+      - 'autoclip-logs:/app/logs'
+      - 'autoclip-uploads:/app/uploads'
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - 'autoclip-redis:/data'
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  celery-worker:
+    image: autoclip:coolify
+    restart: unless-stopped
+    command: celery -A backend.core.celery_app worker --loglevel=info --concurrency=2 -Q celery,processing,video,notification,upload
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: sqlite:///./data/autoclip.db
+      AUTOCLIP_DATA_DIR: /app/data
+      ENVIRONMENT: production
+      DEBUG: 'false'
+      LOG_LEVEL: INFO
+      LLM_PROVIDER: '${LLM_PROVIDER:-gemini}'
+      API_MODEL_NAME: '${API_MODEL_NAME:-gemini-3.8-flash}'
+      API_GEMINI_API_KEY: '${API_GEMINI_API_KEY:-}'
+    volumes:
+      - 'autoclip-data:/app/data'
+      - 'autoclip-logs:/app/logs'
+      - 'autoclip-uploads:/app/uploads'
+    healthcheck:
+      disable: true
+    depends_on:
+      autoclip:
+        condition: service_healthy
+
+  celery-beat:
+    image: autoclip:coolify
+    restart: unless-stopped
+    command: celery -A backend.core.celery_app beat --loglevel=info
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: sqlite:///./data/autoclip.db
+      AUTOCLIP_DATA_DIR: /app/data
+      ENVIRONMENT: production
+      DEBUG: 'false'
+      LOG_LEVEL: INFO
+    volumes:
+      - 'autoclip-data:/app/data'
+      - 'autoclip-logs:/app/logs'
+    healthcheck:
+      disable: true
+    depends_on:
+      autoclip:
+        condition: service_healthy
+
+volumes:
+  autoclip-data:
+  autoclip-logs:
+  autoclip-uploads:
+  autoclip-redis:
